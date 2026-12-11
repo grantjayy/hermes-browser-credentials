@@ -1,0 +1,6 @@
+name: hermes-browser-credentials
+version: 0.1.0
+description: Automatic private KeePass creation and exact-origin Chrome login
+python_dependencies:
+  - pykeepass>=4.1.1.post1,<5
+  - websockets>=15.0.1,<16
