@@ -35,7 +35,7 @@ Both tools require a database path and a master password. If either is missing, 
 
 ## Test setup
 
-Use [Hermes Agent Oren](https://github.com/grantjayy/hermes-agent-oren) at `b4035a9d9363c0bce51d123ded8b8aa6bb75ce4f` as the test host. This revision supplies the host fixtures and dependency lock. The browser integration suite is marked macOS only. The tests use a disposable vault and a loopback browser fixture, not a live Chrome session.
+Use [Hermes Agent Oren](https://github.com/grantjayy/hermes-agent-oren) at `2f4b211a8d8865353bce4f5e3d60f965a0e3fc69` as the test host. This revision supplies the host fixtures and dependency lock. The browser integration suite is marked macOS only. The tests use a disposable vault and a loopback browser fixture, not a live Chrome session.
 
 Use a disposable host checkout and a new scratch directory outside the Hermes profile. Set `HOST`, `PLUGIN`, and `WORK` to their absolute directory paths. Set `TOOLS` to the Hermes tool store directory containing `facts.json`. The setup reads that store and copies Python and uv into scratch.
 
