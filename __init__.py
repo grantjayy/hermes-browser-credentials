@@ -4,12 +4,18 @@ from functools import partial
 import json
 from pathlib import Path
 
+from agent.redact_secret_sources import (
+    MIN_KNOWN_SECRET_CHARS,
+    publish_secret_source_values,
+)
 from agent.secret_scope import current_secret_scope, get_secret
 from hermes_cli.plugins import PluginContext
 from hermes_cli.config import load_config_readonly
 from hermes_constants import get_hermes_home
 
 from .browser import Browser, Refused, Selection, mapping, origin, text
+
+MASTER_PASSWORD = "HERMES_KEEPASS_MASTER_PASSWORD"
 
 COMMON = {
     name: {"type": "string"} for name in ("entry_title", "entry_username", "entry_url")
@@ -37,7 +43,24 @@ FILL = {
 }
 
 
+def mask_master_password(**_: object) -> None:
+    """Give Hermes the exact master password to mask in this profile's output.
+
+    Its ``KEY=value`` patterns stop at the first space, so a passphrase in an environment dump stays
+    readable. Do not supply the password through a secret source instead: Hermes also hands those
+    values to every stdio MCP server. Runs each turn to follow a changed or removed password.
+    """
+    master = get_secret(MASTER_PASSWORD)
+    publish_secret_source_values(
+        get_hermes_home(),
+        {MASTER_PASSWORD: master} if master else {},
+        origin="hermes-browser-credentials",
+        min_chars=MIN_KNOWN_SECRET_CHARS,
+    )
+
+
 def register(ctx: PluginContext) -> None:
+    ctx.register_hook("pre_llm_call", mask_master_password)
     for name, properties, required in (
         ("browser_create_login", CREATE, list(COMMON)),
         ("browser_fill_login", FILL, ["entry_url"]),

@@ -959,3 +959,77 @@ def test_real_vault_create_and_duplicate(
     finally:
         manager.unload()
         reset_secret_scope(token)
+
+
+MASTER = "Blue Harbor Lantern Seventeen Marigold 42!"
+NAME = "HERMES_KEEPASS_MASTER_PASSWORD"
+
+
+@pytest.fixture
+def start_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from hermes_cli.plugins import get_plugin_manager
+
+    source = Path(__file__).resolve().parent.parent
+    package = tmp_path / "plugins/hermes-browser-credentials"
+    package.mkdir(parents=True)
+    for name in FILES:
+        (package / name).write_bytes((source / name).read_bytes())
+    (tmp_path / "config.yaml").write_text(
+        json.dumps({"plugins": {"enabled": ["hermes-browser-credentials"]}})
+    )
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    manager = get_plugin_manager()
+    manager.discover_and_load()
+
+    def start(secrets: dict[str, str]) -> None:
+        from agent.secret_scope import reset_secret_scope, set_secret_scope
+
+        token = set_secret_scope(secrets)
+        try:
+            manager.invoke_hook("pre_llm_call", session_id="s", turn_id="t")
+        finally:
+            reset_secret_scope(token)
+
+    yield start
+    start({})
+
+
+def outputs(text: str) -> dict[str, str]:
+    from agent import redact
+
+    return {
+        "env dump": redact.redact_terminal_output(text, "env", force=True),
+        "other command": redact.redact_terminal_output(text, "cat x", force=True),
+        "code": redact.redact_code_output(text, force=True),
+        "chat": redact.redact_for_egress(text),
+        "general": redact.redact_sensitive_text(text, force=True),
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    [f"{NAME}={MASTER}", f'export {NAME}="{MASTER}"', repr({NAME: MASTER}), MASTER],
+    ids=["env", "quoted export", "python dict", "bare"],
+)
+def test_no_word_of_the_master_password_reaches_any_output(start_turn, text: str) -> None:
+    start_turn({NAME: MASTER})
+    for path, shown in outputs(f"{text}\nNEXT=visible").items():
+        assert [word for word in MASTER.split() if word in shown] == [], path
+        assert "NEXT=visible" in shown, path
+
+
+def test_a_changed_or_removed_password_replaces_the_masked_value(start_turn) -> None:
+    start_turn({NAME: MASTER})
+    start_turn({NAME: "Copper Violin Meadow"})
+    assert "Violin" not in outputs("Copper Violin Meadow")["other command"]
+    assert outputs(MASTER)["other command"] == MASTER
+    start_turn({})
+    assert outputs("Copper Violin Meadow")["other command"] == "Copper Violin Meadow"
+
+
+def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.mcp.transport import _build_safe_env
+
+    monkeypatch.setenv(NAME, MASTER)
+    start_turn({NAME: MASTER})
+    assert NAME not in _build_safe_env(None)
