@@ -2,8 +2,10 @@
 
 from functools import partial
 import json
+import os
 from pathlib import Path
 
+from agent.redact import redact_credential_shapes
 from agent.redact_secret_sources import (
     MIN_KNOWN_SECRET_CHARS,
     publish_secret_source_values,
@@ -43,24 +45,40 @@ FILL = {
 }
 
 
-def mask_master_password(**_: object) -> None:
-    """Give Hermes the exact master password to mask in this profile's output.
+def _is_secret(name: str, value: str) -> bool:
+    """Whether Hermes masks this value when ``env`` prints it. Numeric IDs and phone numbers stay readable."""
+    if value.strip().lstrip("+").isdigit():
+        return False
+    return value not in redact_credential_shapes(f"{name}={value}", force=True)
 
-    Its ``KEY=value`` patterns stop at the first space, so a passphrase in an environment dump stays
-    readable. Do not supply the password through a secret source instead: Hermes also hands those
-    values to every stdio MCP server. Runs each turn to follow a changed or removed password.
+
+def mask_secrets(**_: object) -> None:
+    """Give Hermes the exact secrets to mask in this profile's output, whichever command prints them.
+
+    Its ``KEY=value`` patterns run only on recognized environment dumps and stop at the first space.
+    Do not supply these values through a secret source instead: Hermes also hands those values to
+    every stdio MCP server. Runs each turn to follow changed or removed values.
     """
+    home = get_hermes_home()
+    # Raises when a shared process has no profile bound, so the environment below is never another profile's.
     master = get_secret(MASTER_PASSWORD)
     publish_secret_source_values(
-        get_hermes_home(),
+        home,
         {MASTER_PASSWORD: master} if master else {},
         origin="hermes-browser-credentials",
         min_chars=MIN_KNOWN_SECRET_CHARS,
     )
+    scope = current_secret_scope()
+    environment = os.environ if scope is None else scope
+    publish_secret_source_values(
+        home,
+        {name: value for name, value in environment.items() if _is_secret(name, value)},
+        origin="hermes-browser-credentials:environment",
+    )
 
 
 def register(ctx: PluginContext) -> None:
-    ctx.register_hook("pre_llm_call", mask_master_password)
+    ctx.register_hook("pre_llm_call", mask_secrets)
     for name, properties, required in (
         ("browser_create_login", CREATE, list(COMMON)),
         ("browser_fill_login", FILL, ["entry_url"]),

@@ -981,7 +981,7 @@ def start_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     manager = get_plugin_manager()
     manager.discover_and_load()
 
-    def start(secrets: dict[str, str]) -> None:
+    def start(secrets: dict[str, str] | None) -> None:
         from agent.secret_scope import reset_secret_scope, set_secret_scope
 
         token = set_secret_scope(secrets)
@@ -1033,3 +1033,55 @@ def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkey
     monkeypatch.setenv(NAME, MASTER)
     start_turn({NAME: MASTER})
     assert NAME not in _build_safe_env(None)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("VAULT_SECRET_ID", "00000000-1111-2222-3333-444444444444"),
+        ("SESSION_SECRET", "made-up-session-value-0001"),
+        ("SIGNING_KEY", "first-half-01 second-half-02"),
+    ],
+)
+@pytest.mark.parametrize("shape", ["{name}={value}", "    {name}: {value}", "{value}"], ids=["env", "yaml", "bare"])
+def test_environment_secrets_are_masked_whichever_command_prints_them(
+    start_turn, name: str, value: str, shape: str
+) -> None:
+    start_turn({name: value})
+    for path, shown in outputs(shape.format(name=name, value=value) + "\nNEXT=visible").items():
+        assert [word for word in value.split() if word in shown] == [], path
+        assert "NEXT=visible" in shown, path
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("GOOGLE_APPLICATION_CREDENTIALS", "/srv/app/service-account.json"),
+        ("TOKEN_REPORT_CHANNEL_ID", "100000000000000001"),
+        ("AUTH_MODE", "password"),
+        ("PROJECT_DIR", "/srv/app/project"),
+    ],
+)
+def test_paths_ids_and_settings_stay_readable(start_turn, name: str, value: str) -> None:
+    start_turn({name: value})
+    assert outputs(f"open {value} now")["other command"] == f"open {value} now"
+
+
+def test_a_single_profile_process_masks_its_own_environment(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SESSION_SECRET", "made-up-session-value-0001")
+    start_turn(None)
+    assert "made-up-session-value-0001" not in outputs("made-up-session-value-0001")["other command"]
+
+
+def test_another_profile_does_not_mask_these_secrets(start_turn, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    start_turn({"SESSION_SECRET": "made-up-session-value-0001"})
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "other"))
+    assert outputs("made-up-session-value-0001")["other command"] == "made-up-session-value-0001"
+
+
+def test_stdio_mcp_servers_do_not_receive_environment_secrets(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tools.mcp.transport import _build_safe_env
+
+    monkeypatch.setenv("VAULT_SECRET_ID", "00000000-1111-2222-3333-444444444444")
+    start_turn({"VAULT_SECRET_ID": "00000000-1111-2222-3333-444444444444"})
+    assert "VAULT_SECRET_ID" not in _build_safe_env(None)
