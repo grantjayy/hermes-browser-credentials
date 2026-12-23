@@ -55,7 +55,9 @@ The `browser` block sets up the native browser connection. Its endpoint must mat
 
 `browser_create_login` generates a password locally and saves it to KeePass. It refuses duplicates unless you explicitly request an update.
 
-At the start of each turn, the plugin gives Hermes the exact secrets to mask in that profile's output, whichever command prints them. It covers the master password, including one with spaces, and every value in the profile's environment that Hermes masks when `env` prints it. File paths, numeric IDs, and one-word settings such as `AUTH_MODE=password` stay readable. Partial or encoded copies, and secrets that are not in the profile's environment, are not masked.
+At the start of each turn, the plugin gives Hermes the exact secrets to mask in that profile's output, whichever command prints them. It covers the master password, including one with spaces, and every value in the profile's environment that has a credential name (such as `*_KEY`, `*_TOKEN`, `*_SECRET` or `*_PASSWORD`) and both letters and digits. File paths, host names, numeric IDs, and settings such as `AUTH_MODE=password` stay readable.
+
+It does not cover partial or encoded copies, secrets that are not in the profile's environment, or passwords made only of letters or only of digits. Hermes still masks those when it recognizes the command as an environment dump.
 
 Masking requires `plugins.isolation: in_process` (the Hermes default). The master password needs at least four characters, not counting spaces at either end; other secrets need eight. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
 

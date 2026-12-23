@@ -1038,7 +1038,7 @@ def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkey
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("VAULT_SECRET_ID", "00000000-1111-2222-3333-444444444444"),
+        ("VAULT_SECRET_ID", "0000000a-1111-2222-3333-444444444444"),
         ("SESSION_SECRET", "made-up-session-value-0001"),
         ("SIGNING_KEY", "first-half-01 second-half-02"),
     ],
@@ -1059,12 +1059,40 @@ def test_environment_secrets_are_masked_whichever_command_prints_them(
         ("GOOGLE_APPLICATION_CREDENTIALS", "/srv/app/service-account.json"),
         ("TOKEN_REPORT_CHANNEL_ID", "100000000000000001"),
         ("AUTH_MODE", "password"),
+        ("AUTH_MODE", "PASSWORD"),
+        ("POSTGRES_PASSWORD_FILE", "/run/secrets/postgres_password_1"),
         ("PROJECT_DIR", "/srv/app/project"),
     ],
 )
 def test_paths_ids_and_settings_stay_readable(start_turn, name: str, value: str) -> None:
     start_turn({name: value})
     assert outputs(f"open {value} now")["other command"] == f"open {value} now"
+
+
+def test_a_setting_does_not_turn_off_masking_of_its_neighbors(start_turn) -> None:
+    start_turn({"AUTH_MODE": "PASSWORD", "DB_PASSWORD": "123456789012"})
+    assert "123456789012" not in outputs("AUTH_MODE=PASSWORD\nDB_PASSWORD=123456789012")["env dump"]
+
+
+def test_a_value_changed_since_the_process_started_is_masked_too(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SESSION_SECRET", "made-up-session-value-0001")
+    start_turn({"SESSION_SECRET": "made-up-session-value-0002"})
+    shown = outputs("made-up-session-value-0001 made-up-session-value-0002")["other command"]
+    assert "made-up" not in shown
+
+
+def test_a_served_profile_does_not_use_the_process_environment(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent.secret_scope import reset_multiplex_context, set_multiplex_context
+
+    monkeypatch.setenv("SESSION_SECRET", "made-up-session-value-0001")
+    token = set_multiplex_context(True)
+    try:
+        start_turn({"SESSION_SECRET": "made-up-session-value-0002"})
+    finally:
+        reset_multiplex_context(token)
+    shown = outputs("made-up-session-value-0001 made-up-session-value-0002")["other command"]
+    assert "made-up-session-value-0001" in shown
+    assert "made-up-session-value-0002" not in shown
 
 
 def test_a_single_profile_process_masks_its_own_environment(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1082,6 +1110,6 @@ def test_another_profile_does_not_mask_these_secrets(start_turn, tmp_path: Path,
 def test_stdio_mcp_servers_do_not_receive_environment_secrets(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.mcp.transport import _build_safe_env
 
-    monkeypatch.setenv("VAULT_SECRET_ID", "00000000-1111-2222-3333-444444444444")
-    start_turn({"VAULT_SECRET_ID": "00000000-1111-2222-3333-444444444444"})
+    monkeypatch.setenv("VAULT_SECRET_ID", "0000000a-1111-2222-3333-444444444444")
+    start_turn({"VAULT_SECRET_ID": "0000000a-1111-2222-3333-444444444444"})
     assert "VAULT_SECRET_ID" not in _build_safe_env(None)
