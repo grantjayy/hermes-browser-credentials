@@ -59,9 +59,9 @@ The `browser` block sets up the native browser connection. Its endpoint must mat
 
 At the start of each turn, the plugin gives Hermes the exact values to mask in that profile's output, whichever command prints them: the master password, including one with spaces, and the variables named in `mask_environment`. A changed value stays masked until Hermes restarts. Partial or encoded copies are not masked.
 
-List a variable there if its value is a secret, `env` masks it, and other commands print it in full. A listed value is masked wherever it occurs, so do not list settings or file paths.
+List a variable there if its value is a secret, `env` masks it, and other commands print it in full. A listed value is masked wherever it occurs, so do not list settings, file paths, or ordinary words.
 
-Masking requires `plugins.isolation: in_process` (the Hermes default) and values of at least four characters, not counting spaces at either end. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
+Masking requires `plugins.isolation: in_process` (the Hermes default) a master password of at least four characters, and listed values of at least eight, not counting spaces at either end. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
 
 Keep the master password out of YAML, prompts, and tool arguments. See the [reference](docs/reference.md) for origin rules, browser limits, and test setup.
 

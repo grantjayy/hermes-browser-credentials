@@ -963,7 +963,7 @@ def test_real_vault_create_and_duplicate(
 
 MASTER = "Blue Harbor Lantern Seventeen Marigold 42!"
 NAME = "HERMES_KEEPASS_MASTER_PASSWORD"
-MASKED = ["VAULT_SECRET_ID", "SESSION_SECRET", "SIGNING_KEY", "BOOTSTRAP_TOKEN", "MYSQL_PWD", "db_password"]
+MASKED = ["VAULT_SECRET_ID", "SESSION_SECRET", "SIGNING_KEY", "BOOTSTRAP_TOKEN", "MYSQL_PWD", "db_password", "PGPASSWORD", "TERMINAL_API_TOKEN"]
 
 
 @pytest.fixture
@@ -1050,7 +1050,7 @@ def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkey
         ("SIGNING_KEY", "first-half-01 second-half-02"),
         ("BOOTSTRAP_TOKEN", "made0up.0123token0456made0up"),
         ("MYSQL_PWD", "Tq72bfR9"),
-        ("db_password", "123456"),
+        ("db_password", "12345678"),
     ],
 )
 @pytest.mark.parametrize("shape", ["{name}={value}", "    {name}: {value}", "{value}"], ids=["env", "yaml", "bare"])
@@ -1069,6 +1069,21 @@ def test_variables_that_are_not_listed_stay_as_they_are(start_turn) -> None:
     assert "123456789012" not in outputs("AUTH_MODE=PASSWORD\nDB_PASSWORD=123456789012")["env dump"]
 
 
+def test_a_short_listed_value_does_not_expose_its_neighbors(start_turn) -> None:
+    start_turn({"PGPASSWORD": "pass", "other_password": "xR92yW1a"})
+    assert "xR92yW1a" not in outputs("PGPASSWORD=pass\nother_password=xR92yW1a")["env dump"]
+
+
+def test_replaced_values_stay_masked_after_a_plugin_reload(start_turn) -> None:
+    from hermes_cli.plugins import discover_plugins
+
+    start_turn({NAME: "R7cd", "SESSION_SECRET": "made-up-session-value-0001"})
+    discover_plugins(force=True)
+    start_turn({NAME: "Kd83", "SESSION_SECRET": "made-up-session-value-0002"})
+    shown = outputs("R7cd Kd83 made-up-session-value-0001 made-up-session-value-0002")["other command"]
+    assert shown.count("«redacted") == 4
+
+
 def test_the_previous_value_stays_masked_after_an_edit_and_a_reload(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "made-up-session-value-0001")
     start_turn({"SESSION_SECRET": "made-up-session-value-0002"})
@@ -1078,13 +1093,16 @@ def test_the_previous_value_stays_masked_after_an_edit_and_a_reload(start_turn, 
     assert "made-up" not in shown
 
 
-def test_a_served_profile_does_not_use_the_process_environment(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("name", ["SESSION_SECRET", "TERMINAL_API_TOKEN"])
+def test_a_served_profile_does_not_use_the_process_environment(
+    start_turn, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     from agent.secret_scope import reset_multiplex_context, set_multiplex_context
 
-    monkeypatch.setenv("SESSION_SECRET", "made-up-session-value-0001")
+    monkeypatch.setenv(name, "made-up-session-value-0001")
     token = set_multiplex_context(True)
     try:
-        start_turn({"SESSION_SECRET": "made-up-session-value-0002"})
+        start_turn({name: "made-up-session-value-0002"})
     finally:
         reset_multiplex_context(token)
     shown = outputs("made-up-session-value-0001 made-up-session-value-0002")["other command"]

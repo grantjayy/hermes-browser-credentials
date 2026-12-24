@@ -5,6 +5,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from uuid import uuid4
 
 from agent.redact_secret_sources import (
     MIN_KNOWN_SECRET_CHARS,
@@ -48,8 +49,13 @@ FILL = {
 
 
 # The masked values of each Hermes home. A terminal that is still open can print a value after it has
-# changed, so none is dropped while the process runs.
+# changed, so none is dropped while the process runs. Hermes keeps the values of each origin, and a
+# reload of this module takes a new one, so the values from before the reload stay masked too.
 _masked: dict[str, set[str]] = {}
+_ORIGIN = f"hermes-browser-credentials:{uuid4()}"
+# A shorter value can be part of a variable name. Masking it there would stop Hermes from recognizing
+# the variable as a secret and expose its value.
+_MIN_LISTED_CHARS = 8
 
 
 def mask_secrets(ctx: PluginContext, **_: object) -> None:
@@ -66,18 +72,25 @@ def mask_secrets(ctx: PluginContext, **_: object) -> None:
         names = []
     home = get_hermes_home()
     masked = _masked.setdefault(str(home), set())
-    for name in (MASTER_PASSWORD, *names):
-        values = [get_secret(name)]
-        # Commands of the process's own profile inherit its environment, which can differ from
-        # ``.env``. For any other profile that environment holds someone else's secrets.
-        if not serves_routed_profile():
-            values.append(os.environ.get(name))
-        masked.update(value for value in values if value)
+    environments = [current_secret_scope() or {}]
+    # Commands of the process's own profile inherit its environment, which can differ from ``.env``.
+    # For any other profile that environment holds someone else's secrets.
+    if not serves_routed_profile():
+        environments.append(os.environ)
+    masters = [
+        get_secret(MASTER_PASSWORD),
+        *(environment.get(MASTER_PASSWORD) for environment in environments),
+    ]
+    masked.update(value for value in masters if value)
+    listed = [environment.get(name) for environment in environments for name in names]
+    masked.update(
+        value for value in listed if value and len(value.strip()) >= _MIN_LISTED_CHARS
+    )
     # Under a password name Hermes accepts any value of at least four characters.
     publish_secret_source_values(
         home,
         {f"PASSWORD_{number}": value for number, value in enumerate(tuple(masked))},
-        origin="hermes-browser-credentials",
+        origin=_ORIGIN,
         min_chars=MIN_KNOWN_SECRET_CHARS,
     )
 
