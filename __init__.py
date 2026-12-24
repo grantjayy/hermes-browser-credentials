@@ -3,7 +3,6 @@
 from functools import partial
 import json
 import logging
-import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,10 +10,11 @@ from agent.redact_secret_sources import (
     MIN_KNOWN_SECRET_CHARS,
     publish_secret_source_values,
 )
-from agent.secret_scope import current_secret_scope, get_secret, serves_routed_profile
+from agent.secret_scope import current_secret_scope, get_secret
 from hermes_cli.plugins import PluginContext
 from hermes_cli.config import load_config_readonly
 from hermes_constants import get_hermes_home
+from terminal_backends.local import routed_terminal_base
 
 from .browser import Browser, Refused, Selection, mapping, origin, text
 
@@ -72,11 +72,9 @@ def mask_secrets(ctx: PluginContext, **_: object) -> None:
         names = []
     home = get_hermes_home()
     masked = _masked.setdefault(str(home), set())
-    environments = [current_secret_scope() or {}]
-    # Commands of the process's own profile inherit its environment, which can differ from ``.env``.
-    # For any other profile that environment holds someone else's secrets.
-    if not serves_routed_profile():
-        environments.append(os.environ)
+    # The profile's own secrets, and what Hermes really gives its commands. The two differ: a process
+    # keeps the values it started with after ``.env`` changes, and can have some that ``.env`` lacks.
+    environments = [current_secret_scope() or {}, routed_terminal_base()]
     masters = [
         get_secret(MASTER_PASSWORD),
         *(environment.get(MASTER_PASSWORD) for environment in environments),

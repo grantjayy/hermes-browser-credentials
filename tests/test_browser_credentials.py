@@ -1110,6 +1110,18 @@ def test_a_served_profile_does_not_use_the_process_environment(
     assert "made-up-session-value-0002" not in shown
 
 
+def test_a_shared_process_masks_what_it_passes_on_to_commands(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
+    from agent.secret_scope import reset_multiplex_context, set_multiplex_context
+
+    monkeypatch.setenv("TERMINAL_API_TOKEN", "made-up-session-value-0001")
+    token = set_multiplex_context(True)
+    try:
+        start_turn({})
+    finally:
+        reset_multiplex_context(token)
+    assert "made-up-session-value-0001" not in outputs("made-up-session-value-0001")["other command"]
+
+
 def test_a_single_profile_process_masks_its_own_environment(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "made-up-session-value-0001")
     start_turn(None)
