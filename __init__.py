@@ -2,7 +2,9 @@
 
 from functools import partial
 import json
+import logging
 from pathlib import Path
+from uuid import uuid4
 
 from agent.redact_secret_sources import (
     MIN_KNOWN_SECRET_CHARS,
@@ -12,8 +14,11 @@ from agent.secret_scope import current_secret_scope, get_secret
 from hermes_cli.plugins import PluginContext
 from hermes_cli.config import load_config_readonly
 from hermes_constants import get_hermes_home
+from terminal_backends.local import routed_terminal_base
 
 from .browser import Browser, Refused, Selection, mapping, origin, text
+
+logger = logging.getLogger(__name__)
 
 MASTER_PASSWORD = "HERMES_KEEPASS_MASTER_PASSWORD"
 
@@ -43,24 +48,58 @@ FILL = {
 }
 
 
-def mask_master_password(**_: object) -> None:
-    """Give Hermes the exact master password to mask in this profile's output.
+# The values of eight or more characters to mask, for each Hermes home. A terminal that is still open can print a value after it has
+# changed, so none is dropped while the process runs. Hermes keeps the values of each origin, and a
+# reload of this module takes a new one, so the values from before the reload stay masked too.
+_masked: dict[str, set[str]] = {}
+_ORIGIN = f"hermes-browser-credentials:environment:{uuid4()}"
+# A shorter value can be part of a variable name. Masking it there would stop Hermes from recognizing
+# the variable as a secret and expose its value.
+_MIN_CHARS = 8
 
-    Its ``KEY=value`` patterns stop at the first space, so a passphrase in an environment dump stays
-    readable. Do not supply the password through a secret source instead: Hermes also hands those
-    values to every stdio MCP server. Runs each turn to follow a changed or removed password.
+
+def mask_secrets(ctx: PluginContext, **_: object) -> None:
+    """Give Hermes the exact secrets to mask in this profile's output, whichever command prints them.
+
+    Its ``KEY=value`` patterns run only on recognized environment dumps and stop at the first space.
+    The settings name the variables: guessing which values are secret either misses some or hides
+    ordinary text. Do not supply the values through a secret source instead: Hermes also hands those
+    to every stdio MCP server. Runs each turn to pick up changed values.
     """
+    names = ctx.get_config("mask_environment", [])
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        logger.error("mask_environment must be a list of variable names; it is ignored")
+        names = []
+    home = get_hermes_home()
     master = get_secret(MASTER_PASSWORD)
+    # The current master password is masked at any length that Hermes accepts.
     publish_secret_source_values(
-        get_hermes_home(),
+        home,
         {MASTER_PASSWORD: master} if master else {},
         origin="hermes-browser-credentials",
         min_chars=MIN_KNOWN_SECRET_CHARS,
     )
+    # The profile's own secrets, and what Hermes really gives its commands. The two differ: a process
+    # keeps the values it started with after ``.env`` changes, and can have some that ``.env`` lacks.
+    environments = [current_secret_scope() or {}, routed_terminal_base()]
+    masked = _masked.setdefault(str(home), set())
+    masked.update(
+        value
+        for environment in environments
+        for name in (MASTER_PASSWORD, *names)
+        if (value := environment.get(name)) and len(value.strip()) >= _MIN_CHARS
+    )
+    # Hermes accepts any value under a password name. Under its own name, a token with a dot can pass
+    # for a host name and stay readable.
+    publish_secret_source_values(
+        home,
+        {f"PASSWORD_{number}": value for number, value in enumerate(masked)},
+        origin=_ORIGIN,
+    )
 
 
 def register(ctx: PluginContext) -> None:
-    ctx.register_hook("pre_llm_call", mask_master_password)
+    ctx.register_hook("pre_llm_call", partial(mask_secrets, ctx))
     for name, properties, required in (
         ("browser_create_login", CREATE, list(COMMON)),
         ("browser_fill_login", FILL, ["entry_url"]),

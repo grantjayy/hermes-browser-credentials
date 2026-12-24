@@ -40,6 +40,7 @@ plugins:
         database_path: null
         keyfile: null
         allowed_login_origins: {}
+        mask_environment: []
 ```
 
 The `browser` block sets up the native browser connection. Its endpoint must match the plugin endpoint exactly. Merge the plugin entry into your existing settings.
@@ -48,6 +49,7 @@ The `browser` block sets up the native browser connection. Its endpoint must mat
 - `database_path`: Required path to an existing database. There is no default. Replace `null` with a path relative to the Hermes profile or an absolute path.
 - `keyfile`: Optional KeePass key file. The same path rules apply. The default is no key file.
 - `allowed_login_origins`: Explicit exceptions for login pages on another origin. The default permits none.
+- `mask_environment`: Names of environment variables whose values to mask in agent output. The default is none. The master password is always masked.
 
 ## How it works
 
@@ -55,9 +57,11 @@ The `browser` block sets up the native browser connection. Its endpoint must mat
 
 `browser_create_login` generates a password locally and saves it to KeePass. It refuses duplicates unless you explicitly request an update.
 
-At the start of each turn, the plugin gives Hermes the exact master password to mask in that profile's output, including one with spaces. It does not mask partial or encoded copies.
+At the start of each turn, the plugin gives Hermes the exact values to mask in that profile's output, whichever command prints them: the master password, including one with spaces, and the variables named in `mask_environment`. A value of at least eight characters stays masked after a change until Hermes restarts. Partial or encoded copies are not masked.
 
-Masking requires `plugins.isolation: in_process` (the Hermes default) and a master password of at least four characters, not counting spaces at either end. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
+List a variable there if its value is a secret, `env` masks it, and other commands print it in full. A listed value is masked wherever it occurs, so do not list settings, file paths, or ordinary words.
+
+Masking requires `plugins.isolation: in_process` (the Hermes default). Listed values need at least eight characters, not counting spaces at either end. A master password needs at least four, but use a longer one: a short word that is also part of a variable name can stop Hermes from masking that variable. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
 
 Keep the master password out of YAML, prompts, and tool arguments. See the [reference](docs/reference.md) for origin rules, browser limits, and test setup.
 
