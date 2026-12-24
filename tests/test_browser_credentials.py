@@ -963,6 +963,7 @@ def test_real_vault_create_and_duplicate(
 
 MASTER = "Blue Harbor Lantern Seventeen Marigold 42!"
 NAME = "HERMES_KEEPASS_MASTER_PASSWORD"
+MASKED = ["VAULT_SECRET_ID", "SESSION_SECRET", "SIGNING_KEY", "BOOTSTRAP_TOKEN", "MYSQL_PWD", "db_password"]
 
 
 @pytest.fixture
@@ -975,7 +976,14 @@ def start_turn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for name in FILES:
         (package / name).write_bytes((source / name).read_bytes())
     (tmp_path / "config.yaml").write_text(
-        json.dumps({"plugins": {"enabled": ["hermes-browser-credentials"]}})
+        json.dumps(
+            {
+                "plugins": {
+                    "enabled": ["hermes-browser-credentials"],
+                    "entries": {"hermes-browser-credentials": {"settings": {"mask_environment": MASKED}}},
+                }
+            }
+        )
     )
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     manager = get_plugin_manager()
@@ -1018,13 +1026,12 @@ def test_no_word_of_the_master_password_reaches_any_output(start_turn, text: str
         assert "NEXT=visible" in shown, path
 
 
-def test_a_changed_or_removed_master_password_stays_masked(start_turn) -> None:
-    start_turn({NAME: MASTER})
-    start_turn({NAME: "Copper Violin Meadow"})
-    assert "Violin" not in outputs("Copper Violin Meadow")["other command"]
-    assert "Harbor" not in outputs(MASTER)["other command"]
+@pytest.mark.parametrize(("old", "new"), [(MASTER, "Copper Violin Meadow"), ("R7cd", "Kd83")])
+def test_a_changed_or_removed_master_password_stays_masked(start_turn, old: str, new: str) -> None:
+    start_turn({NAME: old})
+    start_turn({NAME: new})
     start_turn({})
-    assert "Violin" not in outputs("Copper Violin Meadow")["other command"]
+    assert outputs(f"was {old} then {new} end")["other command"].count("«redacted") == 2
 
 
 def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1042,7 +1049,8 @@ def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkey
         ("SESSION_SECRET", "made-up-session-value-0001"),
         ("SIGNING_KEY", "first-half-01 second-half-02"),
         ("BOOTSTRAP_TOKEN", "made0up.0123token0456made0up"),
-        ("SUDO_PASSWORD", "made-up-1"),
+        ("MYSQL_PWD", "Tq72bfR9"),
+        ("db_password", "123456"),
     ],
 )
 @pytest.mark.parametrize("shape", ["{name}={value}", "    {name}: {value}", "{value}"], ids=["env", "yaml", "bare"])
@@ -1055,26 +1063,9 @@ def test_environment_secrets_are_masked_whichever_command_prints_them(
         assert "NEXT=visible" in shown, path
 
 
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [
-        ("GOOGLE_APPLICATION_CREDENTIALS", "/srv/app/service-account.json"),
-        ("TOKEN_REPORT_CHANNEL_ID", "100000000000000001"),
-        ("AUTH_MODE", "password"),
-        ("AUTH_MODE", "PASSWORD"),
-        ("AUTH_HOST", "loginserver01"),
-        ("SSH_PRIVATE_KEY", "./keys/server1.pem"),
-        ("POSTGRES_PASSWORD_FILE", "/run/secrets/postgres_password_1"),
-        ("PROJECT_DIR", "/srv/app/project"),
-    ],
-)
-def test_paths_ids_and_settings_stay_readable(start_turn, name: str, value: str) -> None:
-    start_turn({name: value})
-    assert outputs(f"open {value} now")["other command"] == f"open {value} now"
-
-
-def test_a_setting_does_not_turn_off_masking_of_its_neighbors(start_turn) -> None:
-    start_turn({"AUTH_MODE": "PASSWORD", "DB_PASSWORD": "123456789012"})
+def test_variables_that_are_not_listed_stay_as_they_are(start_turn) -> None:
+    start_turn({"AUTH_MODE": "PASSWORD", "SSH_PRIVATE_KEY": "keys/server1.pem", "DB_PASSWORD": "123456789012"})
+    assert outputs("open keys/server1.pem PASSWORD")["other command"] == "open keys/server1.pem PASSWORD"
     assert "123456789012" not in outputs("AUTH_MODE=PASSWORD\nDB_PASSWORD=123456789012")["env dump"]
 
 

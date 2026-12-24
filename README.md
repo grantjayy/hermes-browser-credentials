@@ -40,6 +40,7 @@ plugins:
         database_path: null
         keyfile: null
         allowed_login_origins: {}
+        mask_environment: []
 ```
 
 The `browser` block sets up the native browser connection. Its endpoint must match the plugin endpoint exactly. Merge the plugin entry into your existing settings.
@@ -48,6 +49,7 @@ The `browser` block sets up the native browser connection. Its endpoint must mat
 - `database_path`: Required path to an existing database. There is no default. Replace `null` with a path relative to the Hermes profile or an absolute path.
 - `keyfile`: Optional KeePass key file. The same path rules apply. The default is no key file.
 - `allowed_login_origins`: Explicit exceptions for login pages on another origin. The default permits none.
+- `mask_environment`: Names of environment variables whose values to mask in agent output. The default is none. The master password is always masked.
 
 ## How it works
 
@@ -55,11 +57,11 @@ The `browser` block sets up the native browser connection. Its endpoint must mat
 
 `browser_create_login` generates a password locally and saves it to KeePass. It refuses duplicates unless you explicitly request an update.
 
-At the start of each turn, the plugin gives Hermes the exact secrets to mask in that profile's output, whichever command prints them. It covers the master password, including one with spaces, and the long random values in the profile's environment that Hermes masks when `env` prints them. "Long random" means letters and digits, with at least 16 characters, or eight for a password. A changed value stays masked until Hermes restarts.
+At the start of each turn, the plugin gives Hermes the exact values to mask in that profile's output, whichever command prints them: the master password, including one with spaces, and the variables named in `mask_environment`. A changed value stays masked until Hermes restarts. Partial or encoded copies are not masked.
 
-File paths, numeric IDs, and settings such as `AUTH_MODE=password` stay readable. The plugin does not cover partial or encoded copies, or secrets that are not in the profile's environment.
+List a variable there if its value is a secret, `env` masks it, and other commands print it in full. A listed value is masked wherever it occurs, so do not list settings or file paths.
 
-Masking requires `plugins.isolation: in_process` (the Hermes default). The master password needs at least four characters, not counting spaces at either end. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
+Masking requires `plugins.isolation: in_process` (the Hermes default) and values of at least four characters, not counting spaces at either end. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
 
 Keep the master password out of YAML, prompts, and tool arguments. See the [reference](docs/reference.md) for origin rules, browser limits, and test setup.
 

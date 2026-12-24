@@ -2,11 +2,10 @@
 
 from functools import partial
 import json
+import logging
 import os
 from pathlib import Path
-import re
 
-from agent.redact import redact_credential_shapes
 from agent.redact_secret_sources import (
     MIN_KNOWN_SECRET_CHARS,
     publish_secret_source_values,
@@ -17,6 +16,8 @@ from hermes_cli.config import load_config_readonly
 from hermes_constants import get_hermes_home
 
 from .browser import Browser, Refused, Selection, mapping, origin, text
+
+logger = logging.getLogger(__name__)
 
 MASTER_PASSWORD = "HERMES_KEEPASS_MASTER_PASSWORD"
 
@@ -46,63 +47,43 @@ FILL = {
 }
 
 
-# The secrets of each Hermes home. A terminal that is still open can print a value after it has changed,
-# so none is dropped while the process runs.
-_seen: dict[str, set[str]] = {}
+# The masked values of each Hermes home. A terminal that is still open can print a value after it has
+# changed, so none is dropped while the process runs.
+_masked: dict[str, set[str]] = {}
 
 
-def _is_secret(name: str, value: str) -> bool:
-    """Whether to mask *value* everywhere: Hermes masks it when ``env`` prints it, and it is no ordinary text.
-
-    A masked word such as ``PASSWORD`` would also disappear from variable names, which turns off
-    Hermes's own ``KEY=value`` masking for them. So the value must be long and have letters and digits.
-    """
-    if name.endswith(("_FILE", "_PATH", "_DIR")) or value.startswith(
-        ("./", "../", "~/")
-    ):
-        return False
-    if len(value) < (8 if "PASS" in name else 16):
-        return False
-    if not (re.search(r"[A-Za-z]", value) and re.search(r"[0-9]", value)):
-        return False
-    return value not in redact_credential_shapes(f"{name}={value}", force=True)
-
-
-def mask_secrets(**_: object) -> None:
+def mask_secrets(ctx: PluginContext, **_: object) -> None:
     """Give Hermes the exact secrets to mask in this profile's output, whichever command prints them.
 
     Its ``KEY=value`` patterns run only on recognized environment dumps and stop at the first space.
-    Do not supply these values through a secret source instead: Hermes also hands those values to
-    every stdio MCP server. Runs each turn to pick up changed values.
+    The settings name the variables: guessing which values are secret either misses some or hides
+    ordinary text. Do not supply the values through a secret source instead: Hermes also hands those
+    to every stdio MCP server. Runs each turn to pick up changed values.
     """
+    names = ctx.get_config("mask_environment", [])
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        logger.error("mask_environment must be a list of variable names; it is ignored")
+        names = []
     home = get_hermes_home()
-    master = get_secret(MASTER_PASSWORD)
+    masked = _masked.setdefault(str(home), set())
+    for name in (MASTER_PASSWORD, *names):
+        values = [get_secret(name)]
+        # Commands of the process's own profile inherit its environment, which can differ from
+        # ``.env``. For any other profile that environment holds someone else's secrets.
+        if not serves_routed_profile():
+            values.append(os.environ.get(name))
+        masked.update(value for value in values if value)
+    # Under a password name Hermes accepts any value of at least four characters.
     publish_secret_source_values(
         home,
-        {MASTER_PASSWORD: master} if master else {},
+        {f"PASSWORD_{number}": value for number, value in enumerate(tuple(masked))},
         origin="hermes-browser-credentials",
         min_chars=MIN_KNOWN_SECRET_CHARS,
-    )
-    environment = list((current_secret_scope() or {}).items())
-    # Commands of the process's own profile inherit its environment, which can differ from ``.env``.
-    # For any other profile that environment holds someone else's secrets.
-    if not serves_routed_profile():
-        environment += os.environ.items()
-    seen = _seen.setdefault(str(home), set())
-    seen.update(value for name, value in environment if _is_secret(name, value))
-    if master:
-        seen.add(master)
-    # Under a password name Hermes accepts any value. Under its own name, a token with a dot can pass
-    # for a host name and stay readable.
-    publish_secret_source_values(
-        home,
-        {f"PASSWORD_{number}": value for number, value in enumerate(tuple(seen))},
-        origin="hermes-browser-credentials:environment",
     )
 
 
 def register(ctx: PluginContext) -> None:
-    ctx.register_hook("pre_llm_call", mask_secrets)
+    ctx.register_hook("pre_llm_call", partial(mask_secrets, ctx))
     for name, properties, required in (
         ("browser_create_login", CREATE, list(COMMON)),
         ("browser_fill_login", FILL, ["entry_url"]),
