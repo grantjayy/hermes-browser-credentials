@@ -1026,12 +1026,33 @@ def test_no_word_of_the_master_password_reaches_any_output(start_turn, text: str
         assert "NEXT=visible" in shown, path
 
 
-@pytest.mark.parametrize(("old", "new"), [(MASTER, "Copper Violin Meadow"), ("R7cd", "Kd83")])
-def test_a_changed_or_removed_master_password_stays_masked(start_turn, old: str, new: str) -> None:
-    start_turn({NAME: old})
-    start_turn({NAME: new})
+def test_a_changed_or_removed_master_password_stays_masked(start_turn) -> None:
+    start_turn({NAME: MASTER})
+    start_turn({NAME: "Copper Violin Meadow"})
     start_turn({})
-    assert outputs(f"was {old} then {new} end")["other command"].count("«redacted") == 2
+    assert outputs(f"was {MASTER} then Copper Violin Meadow end")["other command"].count("«redacted") == 2
+
+
+def test_a_short_master_password_is_masked_only_while_it_is_current(start_turn) -> None:
+    dump = f"{NAME}=pass\ndb_password=xR92yW1a"
+    start_turn({NAME: "pass"})
+    assert outputs("the pass end")["other command"] == "the «redacted:secret-source» end"
+    start_turn({NAME: MASTER, "db_password": "other-value-1"})
+    assert "xR92yW1a" not in outputs(dump)["env dump"]
+
+
+def test_a_short_master_password_of_the_process_does_not_affect_a_served_profile(
+    start_turn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agent.secret_scope import reset_multiplex_context, set_multiplex_context
+
+    monkeypatch.setenv(NAME, "pass")
+    token = set_multiplex_context(True)
+    try:
+        start_turn({})
+    finally:
+        reset_multiplex_context(token)
+    assert "xR92yW1a" not in outputs("other_password=xR92yW1a")["env dump"]
 
 
 def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1077,10 +1098,10 @@ def test_a_short_listed_value_does_not_expose_its_neighbors(start_turn) -> None:
 def test_replaced_values_stay_masked_after_a_plugin_reload(start_turn) -> None:
     from hermes_cli.plugins import discover_plugins
 
-    start_turn({NAME: "R7cd", "SESSION_SECRET": "made-up-session-value-0001"})
+    start_turn({NAME: MASTER, "SESSION_SECRET": "made-up-session-value-0001"})
     discover_plugins(force=True)
     start_turn({NAME: "Kd83", "SESSION_SECRET": "made-up-session-value-0002"})
-    shown = outputs("R7cd Kd83 made-up-session-value-0001 made-up-session-value-0002")["other command"]
+    shown = outputs(f"{MASTER} Kd83 made-up-session-value-0001 made-up-session-value-0002")["other command"]
     assert shown.count("«redacted") == 4
 
 
