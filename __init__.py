@@ -46,13 +46,22 @@ FILL = {
 }
 
 
+# The secrets of each Hermes home. A terminal that is still open can print a value after it has changed,
+# so none is dropped while the process runs.
+_seen: dict[str, set[str]] = {}
+
+
 def _is_secret(name: str, value: str) -> bool:
     """Whether to mask *value* everywhere: Hermes masks it when ``env`` prints it, and it is no ordinary text.
 
     A masked word such as ``PASSWORD`` would also disappear from variable names, which turns off
-    Hermes's own ``KEY=value`` masking for them. So the value needs both letters and digits.
+    Hermes's own ``KEY=value`` masking for them. So the value must be long and have letters and digits.
     """
-    if name.endswith(("_FILE", "_PATH", "_DIR")):
+    if name.endswith(("_FILE", "_PATH", "_DIR")) or value.startswith(
+        ("./", "../", "~/")
+    ):
+        return False
+    if len(value) < (8 if "PASS" in name else 16):
         return False
     if not (re.search(r"[A-Za-z]", value) and re.search(r"[0-9]", value)):
         return False
@@ -64,7 +73,7 @@ def mask_secrets(**_: object) -> None:
 
     Its ``KEY=value`` patterns run only on recognized environment dumps and stop at the first space.
     Do not supply these values through a secret source instead: Hermes also hands those values to
-    every stdio MCP server. Runs each turn to follow changed or removed values.
+    every stdio MCP server. Runs each turn to pick up changed values.
     """
     home = get_hermes_home()
     master = get_secret(MASTER_PASSWORD)
@@ -74,22 +83,22 @@ def mask_secrets(**_: object) -> None:
         origin="hermes-browser-credentials",
         min_chars=MIN_KNOWN_SECRET_CHARS,
     )
-    # Commands of the process's own profile inherit its environment, which keeps the values it started
-    # with after ``.env`` changes. For any other profile that environment holds someone else's secrets.
-    environments = {
-        "profile": current_secret_scope() or {},
-        "process": {} if serves_routed_profile() else os.environ,
-    }
-    for source, environment in environments.items():
-        publish_secret_source_values(
-            home,
-            {
-                name: value
-                for name, value in environment.items()
-                if _is_secret(name, value)
-            },
-            origin=f"hermes-browser-credentials:{source}",
-        )
+    environment = list((current_secret_scope() or {}).items())
+    # Commands of the process's own profile inherit its environment, which can differ from ``.env``.
+    # For any other profile that environment holds someone else's secrets.
+    if not serves_routed_profile():
+        environment += os.environ.items()
+    seen = _seen.setdefault(str(home), set())
+    seen.update(value for name, value in environment if _is_secret(name, value))
+    if master:
+        seen.add(master)
+    # Under a password name Hermes accepts any value. Under its own name, a token with a dot can pass
+    # for a host name and stay readable.
+    publish_secret_source_values(
+        home,
+        {f"PASSWORD_{number}": value for number, value in enumerate(tuple(seen))},
+        origin="hermes-browser-credentials:environment",
+    )
 
 
 def register(ctx: PluginContext) -> None:

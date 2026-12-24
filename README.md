@@ -55,11 +55,11 @@ The `browser` block sets up the native browser connection. Its endpoint must mat
 
 `browser_create_login` generates a password locally and saves it to KeePass. It refuses duplicates unless you explicitly request an update.
 
-At the start of each turn, the plugin gives Hermes the exact secrets to mask in that profile's output, whichever command prints them. It covers the master password, including one with spaces, and every value in the profile's environment that has a credential name (such as `*_KEY`, `*_TOKEN`, `*_SECRET` or `*_PASSWORD`) and both letters and digits. File paths, host names, numeric IDs, and settings such as `AUTH_MODE=password` stay readable.
+At the start of each turn, the plugin gives Hermes the exact secrets to mask in that profile's output, whichever command prints them. It covers the master password, including one with spaces, and the long random values in the profile's environment that Hermes masks when `env` prints them. "Long random" means letters and digits, with at least 16 characters, or eight for a password. A changed value stays masked until Hermes restarts.
 
-It does not cover partial or encoded copies, secrets that are not in the profile's environment, or passwords made only of letters or only of digits. Hermes still masks those when it recognizes the command as an environment dump.
+File paths, numeric IDs, and settings such as `AUTH_MODE=password` stay readable. The plugin does not cover partial or encoded copies, or secrets that are not in the profile's environment.
 
-Masking requires `plugins.isolation: in_process` (the Hermes default). The master password needs at least four characters, not counting spaces at either end; other secrets need eight. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
+Masking requires `plugins.isolation: in_process` (the Hermes default). The master password needs at least four characters, not counting spaces at either end. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
 
 Keep the master password out of YAML, prompts, and tool arguments. See the [reference](docs/reference.md) for origin rules, browser limits, and test setup.
 

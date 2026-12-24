@@ -1018,13 +1018,13 @@ def test_no_word_of_the_master_password_reaches_any_output(start_turn, text: str
         assert "NEXT=visible" in shown, path
 
 
-def test_a_changed_or_removed_password_replaces_the_masked_value(start_turn) -> None:
+def test_a_changed_or_removed_master_password_stays_masked(start_turn) -> None:
     start_turn({NAME: MASTER})
     start_turn({NAME: "Copper Violin Meadow"})
     assert "Violin" not in outputs("Copper Violin Meadow")["other command"]
-    assert outputs(MASTER)["other command"] == MASTER
+    assert "Harbor" not in outputs(MASTER)["other command"]
     start_turn({})
-    assert outputs("Copper Violin Meadow")["other command"] == "Copper Violin Meadow"
+    assert "Violin" not in outputs("Copper Violin Meadow")["other command"]
 
 
 def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1041,6 +1041,8 @@ def test_stdio_mcp_servers_do_not_receive_the_master_password(start_turn, monkey
         ("VAULT_SECRET_ID", "0000000a-1111-2222-3333-444444444444"),
         ("SESSION_SECRET", "made-up-session-value-0001"),
         ("SIGNING_KEY", "first-half-01 second-half-02"),
+        ("BOOTSTRAP_TOKEN", "made0up.0123token0456made0up"),
+        ("SUDO_PASSWORD", "made-up-1"),
     ],
 )
 @pytest.mark.parametrize("shape", ["{name}={value}", "    {name}: {value}", "{value}"], ids=["env", "yaml", "bare"])
@@ -1060,6 +1062,8 @@ def test_environment_secrets_are_masked_whichever_command_prints_them(
         ("TOKEN_REPORT_CHANNEL_ID", "100000000000000001"),
         ("AUTH_MODE", "password"),
         ("AUTH_MODE", "PASSWORD"),
+        ("AUTH_HOST", "loginserver01"),
+        ("SSH_PRIVATE_KEY", "./keys/server1.pem"),
         ("POSTGRES_PASSWORD_FILE", "/run/secrets/postgres_password_1"),
         ("PROJECT_DIR", "/srv/app/project"),
     ],
@@ -1074,8 +1078,10 @@ def test_a_setting_does_not_turn_off_masking_of_its_neighbors(start_turn) -> Non
     assert "123456789012" not in outputs("AUTH_MODE=PASSWORD\nDB_PASSWORD=123456789012")["env dump"]
 
 
-def test_a_value_changed_since_the_process_started_is_masked_too(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_previous_value_stays_masked_after_an_edit_and_a_reload(start_turn, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "made-up-session-value-0001")
+    start_turn({"SESSION_SECRET": "made-up-session-value-0002"})
+    monkeypatch.setenv("SESSION_SECRET", "made-up-session-value-0002")
     start_turn({"SESSION_SECRET": "made-up-session-value-0002"})
     shown = outputs("made-up-session-value-0001 made-up-session-value-0002")["other command"]
     assert "made-up" not in shown
