@@ -1084,6 +1084,35 @@ def test_environment_secrets_are_masked_whichever_command_prints_them(
         assert "NEXT=visible" in shown, path
 
 
+COOKIE = "k3v9q2m7x1c8b4n6z0a5s3d7f2g9h1j4"
+CSRF = "p8o2i6u4y1t7r3e9w5q0l2k8j6h4g1f3"
+COOKIES = {"account": "20406080", "jar": [{"name": "session", "value": COOKIE}], "csrf": CSRF}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        json.dumps(COOKIES),
+        json.dumps(COOKIES).replace(" ", "\n"),
+        json.dumps(json.dumps(json.dumps(COOKIES))),
+        json.dumps(COOKIES, indent=2),
+        f"session={COOKIE}; csrf={CSRF}",
+        COOKIE,
+    ],
+    ids=["whole", "split at spaces", "escaped twice", "pretty", "cookie header", "one cookie"],
+)
+def test_each_long_string_inside_a_json_secret_is_masked(start_turn, text: str) -> None:
+    start_turn({"SESSION_SECRET": json.dumps(COOKIES)})
+    for path, shown in outputs(f"{text}\nNEXT=visible").items():
+        assert COOKIE not in shown and CSRF not in shown, path
+        assert "NEXT=visible" in shown, path
+
+
+def test_short_strings_inside_a_json_secret_stay_readable(start_turn) -> None:
+    start_turn({"SESSION_SECRET": json.dumps(COOKIES)})
+    assert outputs("account_id=20406080")["other command"] == "account_id=20406080"
+
+
 def test_variables_that_are_not_listed_stay_as_they_are(start_turn) -> None:
     start_turn({"AUTH_MODE": "PASSWORD", "SSH_PRIVATE_KEY": "keys/server1.pem", "DB_PASSWORD": "123456789012"})
     assert outputs("open keys/server1.pem PASSWORD")["other command"] == "open keys/server1.pem PASSWORD"
