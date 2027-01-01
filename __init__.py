@@ -56,6 +56,30 @@ _ORIGIN = f"hermes-browser-credentials:environment:{uuid4()}"
 # A shorter value can be part of a variable name. Masking it there would stop Hermes from recognizing
 # the variable as a secret and expose its value.
 _MIN_CHARS = 8
+# Shorter strings inside a JSON value are mostly IDs, flags and regions, not secrets.
+_MIN_JSON_STRING_CHARS = 16
+
+
+def _json_strings(value: str) -> set[str]:
+    """The long strings inside a JSON value, such as each cookie of a saved session.
+
+    Hermes finds a value only as one unbroken text. Printing one cookie, or the JSON split, escaped
+    again or reformatted, shows strings that the whole value does not match.
+    """
+    try:
+        pending = [json.loads(value)]
+    except ValueError:
+        return set()
+    found: set[str] = set()
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str) and len(item.strip()) >= _MIN_JSON_STRING_CHARS:
+            found.add(item)
+    return found
 
 
 def mask_secrets(ctx: PluginContext, **_: object) -> None:
@@ -83,12 +107,11 @@ def mask_secrets(ctx: PluginContext, **_: object) -> None:
     # keeps the values it started with after ``.env`` changes, and can have some that ``.env`` lacks.
     environments = [current_secret_scope() or {}, routed_terminal_base()]
     masked = _masked.setdefault(str(home), set())
-    masked.update(
-        value
-        for environment in environments
-        for name in (MASTER_PASSWORD, *names)
-        if (value := environment.get(name)) and len(value.strip()) >= _MIN_CHARS
-    )
+    for environment in environments:
+        for name in (MASTER_PASSWORD, *names):
+            value = environment.get(name)
+            if value and len(value.strip()) >= _MIN_CHARS:
+                masked.update({value}, _json_strings(value))
     # Hermes accepts any value under a password name. Under its own name, a token with a dot can pass
     # for a host name and stay readable.
     publish_secret_source_values(

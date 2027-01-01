@@ -57,9 +57,9 @@ The `browser` block sets up the native browser connection. Its endpoint must mat
 
 `browser_create_login` generates a password locally and saves it to KeePass. It refuses duplicates unless you explicitly request an update.
 
-At the start of each turn, the plugin gives Hermes the exact values to mask in that profile's output, whichever command prints them: the master password, including one with spaces, and the variables named in `mask_environment`. A value of at least eight characters stays masked after a change until Hermes restarts. Partial or encoded copies are not masked.
+At the start of each turn, the plugin gives Hermes the exact values to mask in that profile's output, whichever command prints them: the master password, including one with spaces, and the variables named in `mask_environment`. If a listed value is JSON, each string of at least 16 characters inside it is masked on its own too, so one cookie of a saved session stays hidden when a command prints it alone or reformats the JSON. A value of at least eight characters stays masked after a change until Hermes restarts. Other partial or encoded copies are not masked.
 
-List a variable there if its value is a secret, `env` masks it, and other commands print it in full. A listed value is masked wherever it occurs, so do not list settings, file paths, or ordinary words.
+List a variable there if its value is a secret, `env` masks it, and other commands print it in full. A listed value is masked wherever it occurs, so do not list settings, file paths, or ordinary words, or JSON that holds them as long strings. List JSON secrets even if Hermes already masks the whole value.
 
 Masking requires `plugins.isolation: in_process` (the Hermes default). Listed values need at least eight characters, not counting spaces at either end. A master password needs at least four, but use a longer one: a short word that is also part of a variable name can stop Hermes from masking that variable. With `isolation: host`, the plugin runs in a separate process and masks nothing in agent output.
 
